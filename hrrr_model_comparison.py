@@ -63,13 +63,15 @@ BUOYS_TO_PROCESS = {
     '45209': True,    # Lakeport
 }
 
-# Buoy locations (lat, lon) - add new buoys here as data becomes available
+# Buoy locations (lat, lon) - add new buoys here as data becomes available.
+# Copy positions from https://www.ndbc.noaa.gov/data/stations/station_table.txt: a wrong
+# position silently compares the buoy with model wind somewhere else, possibly over land.
 BUOY_LOCATIONS = {
-    'SRLM4': (45.87, -84.60),   # Spectacle Reef
-    '45003': (45.35, -82.85),    # North Lake Huron
-    '45008': (44.28, -82.42),    # South Lake Huron
-    'C45149': (43.63, -82.40),   # Southern Lake Huron (Canadian)
-    '45209': (42.99, -82.50),    # Lakeport
+    'SRLM4': (45.773, -84.137),   # Spectacle Reef
+    '45003': (45.351, -82.840),   # North Lake Huron
+    '45008': (44.283, -82.416),   # South Lake Huron
+    'C45149': (43.540, -82.070),  # Southern Lake Huron (Canadian), as recorded in its DFO data file
+    '45209': (43.129, -82.391),   # Lakeport
 }
 
 # Buoy names for plotting

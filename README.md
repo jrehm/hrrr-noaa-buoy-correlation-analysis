@@ -166,11 +166,11 @@ The script uses all available data from this date forward.
 
 | Station | Location | Operator | Lat/Lon | Height |
 |---------|----------|----------|---------|--------|
-| SRLM4 | Spectacle Reef | NOAA | 45.87, -84.60 | 30.0m |
-| 45003 | North Lake Huron | NOAA | 45.35, -82.85 | 3.6m |
-| 45008 | South Lake Huron | NOAA | 44.28, -82.42 | 3.6m |
-| C45149 | Southern Lake Huron | Environment Canada | 43.63, -82.40 | 5.0m |
-| 45209 | Lakeport | NOAA | 42.99, -82.50 | 3.0m |
+| SRLM4 | Spectacle Reef | NOAA | 45.773, -84.137 | 30.0m |
+| 45003 | North Lake Huron | NOAA | 45.351, -82.840 | 3.6m |
+| 45008 | South Lake Huron | NOAA | 44.283, -82.416 | 3.6m |
+| C45149 | Southern Lake Huron | Environment Canada | 43.540, -82.070 | 5.0m |
+| 45209 | Lakeport | NOAA | 43.129, -82.391 | 3.0m |
 
 ## Output
 
@@ -340,6 +340,7 @@ J. Rehm
 
 ## Version History
 
+- **v2026-11-29** - Corrected the positions of SRLM4 (37 km off), C45149 (28 km off) and 45209 (18 km off, on land). Re-run to replace earlier results for these three buoys
 - **v2026-11-29** - Removed the download mode (`USE_LOCAL_FILES`), which was never run, and the unused `NUM_WORKERS` and `MONTHLY_FILES` settings. Herbie and pygrib are no longer required
 - **v2026-11-29** - Observation hours missing from the HRRR files are skipped instead of being compared with a neighbouring hour. Runs on pandas 3. Default HRRR folder is `~/Claude/data/HRRR`
 - **v2026-11-29** - Model wind direction is now relative to true north. Earlier versions used HRRR's grid-relative components and read 8-9° low at the Lake Huron buoys: re-run to replace earlier direction results. Speeds are unaffected
