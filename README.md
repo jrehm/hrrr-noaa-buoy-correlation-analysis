@@ -11,7 +11,6 @@ Python-based tool for validating NOAA HRRR (High-Resolution Rapid Refresh) weath
 - **Comprehensive Statistics** - RMSE, MAE, bias, correlation for both wind speed and direction
 - **8-Panel Visualizations** - Time series, scatter plots, error distributions, diurnal patterns
 - **Circular Statistics** - Proper handling of wind direction wraparound (0°/360°)
-- **Parallel Processing** - Configurable worker threads for faster GRIB file extraction
 
 ## Background
 
@@ -34,36 +33,11 @@ This tool validates HRRR model performance by comparing its wind forecasts to ac
 ### Prerequisites
 
 - Python 3.7+
+- Monthly HRRR GRIB2 files, for example from `hrrr-data-retrieval`
 - pip package manager
 
-### Core Dependencies
+### Dependencies
 
-```bash
-pip install pandas matplotlib seaborn numpy scipy herbie-data
-```
-
-### Optional (for local GRIB files)
-
-```bash
-pip install pygrib xarray cfgrib
-```
-
-### Requirements File
-
-Create `requirements.txt`:
-```
-pandas>=2.0.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-numpy>=1.24.0
-scipy>=1.10.0
-herbie-data>=0.0.10
-xarray>=2023.1.0
-cfgrib>=0.9.10
-pygrib>=2.1.4
-```
-
-Then install:
 ```bash
 pip install -r requirements.txt
 ```
@@ -75,7 +49,7 @@ You need buoy observation CSV files from the `buoy-wind-analysis` tool (see [rel
 
 ### Basic Usage
 
-1. **Configure buoys** (edit lines 69-75):
+1. **Configure buoys** (`BUOYS_TO_PROCESS`):
 ```python
 BUOYS_TO_PROCESS = {
     'SRLM4': True,    # Spectacle Reef - enable
@@ -84,10 +58,9 @@ BUOYS_TO_PROCESS = {
 }
 ```
 
-2. **Set HRRR data source** (edit lines 121-134):
+2. **Point the script at your HRRR files** (see `LOCAL HRRR FILES CONFIGURATION` near the top):
 ```python
 LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
-USE_LOCAL_FILES = True  # or False to download via Herbie
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'  # monthly files
 ```
 
@@ -100,9 +73,9 @@ Output files saved to `./hrrr_comparison_output/`:
 - High-resolution PNG comparison plots
 - CSV files with matched observations and forecasts
 
-### Using Local HRRR Files (Recommended)
+### HRRR Files
 
-For faster processing with historical data, use pre-downloaded monthly HRRR files:
+The script reads one GRIB2 file per month from a local folder. It does not download anything.
 
 **File Structure:**
 ```
@@ -116,21 +89,9 @@ For faster processing with historical data, use pre-downloaded monthly HRRR file
 **Configuration:**
 ```python
 LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
-USE_LOCAL_FILES = True
-MONTHLY_FILES = True
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'
-NUM_WORKERS = 8  # parallel processing
+SUBDIR_PATTERN = ''  # for example '{YYYY}' if files are in yearly folders
 ```
-
-### Downloading HRRR Data via Herbie
-
-For real-time or small date ranges, download on-the-fly:
-
-```python
-USE_LOCAL_FILES = False
-```
-
-Herbie will automatically download hourly HRRR files as needed.
 
 ## Tests
 
@@ -145,7 +106,7 @@ The tests use made-up data and need no GRIB files or network.
 
 ### Height Correction Methods
 
-Wind speeds are normalized from buoy anemometer height to HRRR's 10m standard. Choose method (line 115):
+Wind speeds are normalized from buoy anemometer height to HRRR's 10m standard. Choose a method:
 
 ```python
 HEIGHT_CORRECTION_METHOD = 'hybrid'  # RECOMMENDED
@@ -177,7 +138,7 @@ where z₀ = 0.0002m for open water
 
 ### Anemometer Heights
 
-Update station-specific heights for accuracy (lines 102-108):
+Update station-specific heights for accuracy:
 
 ```python
 ANEMOMETER_HEIGHTS = {
@@ -193,7 +154,7 @@ Find actual heights at: https://www.ndbc.noaa.gov/station_page.php?station={ID}
 
 ### Date Range
 
-Configure analysis start date (line 142):
+Configure analysis start date:
 
 ```python
 START_DATE = '2015-01-01'  # Use data from 2015 onwards
@@ -262,7 +223,7 @@ For each buoy:
    - Track correction factors for validation
 
 3. **Extract HRRR Model Data**
-   - Open monthly GRIB files (or download via Herbie)
+   - Open each monthly GRIB file once
    - Find nearest grid point to buoy location
    - Extract U/V wind components at 10m
    - Rotate U/V from the model grid to true east/north (8-9° at these buoys)
@@ -285,16 +246,6 @@ Buoy data is typically reported every 10 minutes, while HRRR is hourly. Direct c
 - **Circular mean** for wind direction (handles 0°/360° wraparound)
 
 This provides an apples-to-apples comparison.
-
-### Parallel Processing
-
-For large datasets with monthly GRIB files:
-
-```python
-NUM_WORKERS = 8  # Configure based on CPU cores
-```
-
-Each month's file is opened once, and all hourly extractions for that month are processed in batch, significantly reducing I/O overhead.
 
 ### Memory Management
 
@@ -332,12 +283,10 @@ The script:
 - Ensure time zones are consistent (script uses UTC)
 
 ### GRIB File Reading Errors
-**Issue:** cfgrib or pygrib errors
+**Issue:** cfgrib errors
 
 **Solutions:**
-- Install both: `pip install cfgrib pygrib`
-- Update to latest versions
-- Try `engine='cfgrib'` vs. direct pygrib approach
+- Update `cfgrib` and `eccodes` to their latest versions
 - Check GRIB file integrity
 
 ### Missing Wind Direction Data
@@ -352,20 +301,12 @@ The script:
 
 ### Memory Issues with Large Datasets
 **Solutions:**
-- Reduce NUM_WORKERS
 - Process fewer buoys at once (set some to False)
 - Reduce date range with START_DATE
-
-### Slow Performance
-**Solutions:**
-- Use local GRIB files instead of downloading
-- Increase NUM_WORKERS (if RAM permits)
-- Use monthly aggregated files (faster than hourly)
 
 ## Data Sources
 
 - **NOAA HRRR Archive:** https://registry.opendata.aws/noaa-hrrr-pds/
-- **Herbie Python Library:** https://github.com/blaylockbk/Herbie
 - **NOAA NDBC Buoy Data:** https://www.ndbc.noaa.gov/
 - **Environment Canada Marine Data:** https://www.meds-sdmm.dfo-mpo.gc.ca/
 
@@ -383,18 +324,6 @@ Contributions welcome! Potential improvements:
 - Automated report generation
 - Ensemble model comparisons (HRRR vs. GFS vs. NAM)
 
-## Performance Notes
-
-### Typical Processing Times
-- **Download mode (Herbie):** ~2-5 seconds per hour per buoy
-- **Local monthly files:** ~0.1-0.2 seconds per hour per buoy
-- **Full 10-year analysis (local):** ~15-30 minutes per buoy
-
-### Recommended Workflow
-1. Download monthly HRRR files once from AWS
-2. Use local files for all subsequent analyses
-3. Process multiple buoys in a single run
-
 ## License
 
 [Please specify license - MIT, Apache 2.0, GPL, etc.]
@@ -402,7 +331,6 @@ Contributions welcome! Potential improvements:
 ## Acknowledgments
 
 - NOAA National Centers for Environmental Prediction (NCEP) for HRRR model
-- Brian Blaylock for the Herbie Python library
 - NOAA NDBC for maintaining buoy observation network
 - Environment Canada for Canadian buoy data
 
@@ -412,7 +340,8 @@ J. Rehm
 
 ## Version History
 
+- **v2026-11-29** - Removed the download mode (`USE_LOCAL_FILES`), which was never run, and the unused `NUM_WORKERS` and `MONTHLY_FILES` settings. Herbie and pygrib are no longer required
 - **v2026-11-29** - Observation hours missing from the HRRR files are skipped instead of being compared with a neighbouring hour. Runs on pandas 3. Default HRRR folder is `~/Claude/data/HRRR`
 - **v2026-11-29** - Model wind direction is now relative to true north. Earlier versions used HRRR's grid-relative components and read 8-9° low at the Lake Huron buoys: re-run to replace earlier direction results. Speeds are unaffected
-- **v2024-11-16** - Multi-buoy version with parallel processing and monthly file support
+- **v2024-11-16** - Multi-buoy version with monthly file support
 - **v2024** - Initial single-buoy comparison tool

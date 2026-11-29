@@ -1,5 +1,4 @@
 """HRRR U/V are grid-relative: check that model directions come out relative to true north."""
-import types
 
 import matplotlib
 matplotlib.use("Agg")
@@ -46,7 +45,7 @@ def monthly_file():
 
 
 def test_comparison_reports_true_direction(tmp_path, monkeypatch):
-    """The path the script runs: buoy CSV in, matched CSV out."""
+    """Buoy CSV in, matched CSV out."""
     (tmp_path / "obs").mkdir()
     (tmp_path / "hrrr").mkdir()
     (tmp_path / "hrrr" / "hrrr_2024_07.grib2").touch()
@@ -64,21 +63,3 @@ def test_comparison_reports_true_direction(tmp_path, monkeypatch):
     assert np.allclose(out["model_wdir_deg"], expected)
     assert np.allclose(out["wdir_diff_deg"], expected)
     assert np.allclose(out["model_wspd_kts"], 5 * 1.944)
-
-
-@pytest.mark.parametrize("path", ["local", "download"])
-def test_single_time_extraction_reports_true_direction(tmp_path, monkeypatch, path):
-    (tmp_path / "hrrr_2024_07.grib2").touch()
-    monkeypatch.setattr(cmp, "LOCAL_HRRR_DIR", str(tmp_path))
-    monkeypatch.setattr(cmp, "USE_LOCAL_FILES", path == "local")
-    if path == "local":
-        monkeypatch.setattr(xr, "open_dataset", lambda *args, **kwargs: monthly_file())
-    else:
-        point = monthly_file().isel(time=0, y=0, x=0)
-        grid = types.SimpleNamespace(sel=lambda **kwargs: point)
-        monkeypatch.setattr(cmp, "Herbie", lambda *args, **kwargs: types.SimpleNamespace(
-            xarray=lambda search: grid), raising=False)
-
-    result = cmp.download_hrrr_data(pd.Timestamp("2024-07-11"), 44.28, BUOY_LON)
-    assert result["model_wdir_deg"] == pytest.approx(cmp.grid_rotation_deg(BUOY_LON))
-    assert result["model_wspd_kts"] == pytest.approx(5 * 1.944)
