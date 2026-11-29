@@ -48,6 +48,8 @@ The script reads monthly files and downloads nothing. Fetch them with `hrrr-data
 - Requires CSV output from `buoy-wind-analysis` project
 - Wind direction data discontinued on Great Lakes buoys post-2019 (cwind mode)
 - SRLM4 (Spectacle Reef) has 30m anemometer on lighthouse—needs significant height correction
+- Take buoy positions from NDBC's station table (`BUOY_LOCATIONS`). Until 2026-11-29 three were wrong, and 45209's was on land
+- 45209 wind direction in 2024 looks offset by about 45° from 2023, judged against 45008 and the buoy's own wave direction. Cause unknown: treat its 2024 direction with caution
 
 ### HRRR GRIB files
 - Wind components are UGRD/VGRD at 10m above ground
@@ -147,5 +149,5 @@ From Lake Huron analysis:
 - HRRR tends to underestimate strong winds (>15 kts)
 - Model performs best in afternoon (convective mixing captured)
 - Spectacle Reef shows largest errors due to height correction uncertainty
-- Direction (July 11-23, 2015-2024, hours with at least 6 kt observed): mean absolute error 17-18° at 45003 and 45008, 23-27° at C45149 and SRLM4, 34° at 45209
-- Mean direction bias (model minus buoy, same hours) is within 5° except at 45209 (-15°)
+- Direction (July 11-23, 2015-2024, hours with at least 6 kt observed): mean absolute error 17-18° at 45003 and 45008, 22-23° at C45149 and SRLM4, 32° at 45209
+- Mean direction bias (model minus buoy, same hours) is within about 6° except at 45209 (-13°), where 2023 gives +10° and 2024 gives -39°
