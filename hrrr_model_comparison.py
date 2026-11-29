@@ -118,7 +118,7 @@ HEIGHT_CORRECTION_METHOD = 'none'  # Buoy data now normalized to 10m, no correct
 # LOCAL HRRR FILES CONFIGURATION
 # ============================================================
 # Set this to the directory containing your HRRR GRIB files
-LOCAL_HRRR_DIR = '/Users/jrehm/Claude/HRRR'
+LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
 
 # Set to True to use local files, False to download
 USE_LOCAL_FILES = True
@@ -174,6 +174,22 @@ def model_wind(u10, v10, lon):
     speed = np.sqrt(u10**2 + v10**2)
     grid_direction = 270 - np.degrees(np.arctan2(v10, u10))
     return speed, (grid_direction + grid_rotation_deg(lon)) % 360
+
+def select_hour(ds, when):
+    """
+    The part of a HRRR dataset valid at exactly `when`, or None if that hour is not in it.
+
+    A neighbouring hour is never substituted: the archive has gaps, and comparing an
+    observation with another hour's model wind would distort the error statistics.
+    """
+    time_var = 'time' if 'time' in ds.dims or 'time' in ds.coords else 'valid_time'
+    when = pd.Timestamp(when)
+    if ds[time_var].ndim == 0:  # a file holding a single hour has nothing to select from
+        return ds if pd.Timestamp(ds[time_var].values) == when else None
+    try:
+        return ds.sel({time_var: when})
+    except KeyError:
+        return None
 
 def load_buoy_observations(csv_file, station_id):
     """
@@ -232,7 +248,7 @@ def load_buoy_observations(csv_file, station_id):
         print(f"  Resampling to hourly averages...")
         
         # For wind speed, use simple mean
-        resampled = obs_df[['obs_wspd_kts']].resample('1H').mean()
+        resampled = obs_df[['obs_wspd_kts']].resample('1h').mean()
         
         # For wind direction, use circular mean if available
         if has_wdir_data and 'obs_wdir_deg' in obs_df.columns:
@@ -242,8 +258,8 @@ def load_buoy_observations(csv_file, station_id):
             obs_df['cos_wdir'] = np.cos(obs_df['wdir_rad'])
             
             # Resample sin and cos components
-            sin_mean = obs_df['sin_wdir'].resample('1H').mean()
-            cos_mean = obs_df['cos_wdir'].resample('1H').mean()
+            sin_mean = obs_df['sin_wdir'].resample('1h').mean()
+            cos_mean = obs_df['cos_wdir'].resample('1h').mean()
             
             # Calculate circular mean direction
             wdir_mean = np.degrees(np.arctan2(sin_mean, cos_mean)) % 360
@@ -501,10 +517,8 @@ def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
                                         # Get valid time (analysis time + forecast hour)
                                         grb_time = grb.validDate
                                         
-                                        # Check if this matches our target time (within 1 hour tolerance)
-                                        time_diff = abs((grb_time - target_timestamp).total_seconds())
-                                        
-                                        if time_diff <= 3600:  # Within 1 hour
+                                        # Only the requested hour will do
+                                        if grb_time == target_timestamp:
                                             if 'U component of wind' in str(grb):
                                                 u_msg = grb
                                             elif 'V component of wind' in str(grb):
@@ -563,11 +577,11 @@ def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
                     
                     # If we get here with cfgrib, process normally
                     if ds is not None:
-                        # Select the nearest time
-                        time_var = 'time' if 'time' in ds.dims or 'time' in ds.coords else 'valid_time'
-                        target_time = pd.Timestamp(date)
-                        
-                        ds_time = ds.sel({time_var: target_time}, method='nearest')
+                        ds_time = select_hour(ds, pd.Timestamp(date).floor('h'))
+                        if ds_time is None:
+                            if verbose:
+                                print(f"    ⚠️  Hour not in file: {date}")
+                            return None
                         
                         # Get lat/lon grid
                         lats = ds['latitude'].values
@@ -1158,6 +1172,7 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
     
     model_data_list = []
     failed_count = 0
+    missing_count = 0
     
     # Process each month's file once
     for month_period, month_obs in grouped:
@@ -1180,7 +1195,7 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
         filepath = os.path.join(base_path, filename)
         
         if not os.path.exists(filepath):
-            print(f"    ⚠️  File not found: {filename}")
+            print(f"    ⚠️  File not found: {filepath}")
             failed_count += len(month_obs)
             continue
         
@@ -1236,17 +1251,20 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
             
             # Process all observations for this month
             month_success = 0
+            month_missing = 0
             for obs_time in month_obs.index:
                 try:
-                    # Select nearest time
-                    time_var = 'time' if 'time' in ds.dims or 'time' in ds.coords else 'valid_time'
-                    target_time = pd.Timestamp(obs_time)
-                    
-                    ds_time = ds.sel({time_var: target_time}, method='nearest')
+                    ds_time = select_hour(ds, obs_time)
+                    if ds_time is None:
+                        month_missing += 1
+                        continue
                     
                     # Extract wind components
                     u10 = float(ds_time[u_var].isel(y=y_idx, x=x_idx).values)
                     v10 = float(ds_time[v_var].isel(y=y_idx, x=x_idx).values)
+                    if not (np.isfinite(u10) and np.isfinite(v10)):
+                        month_missing += 1
+                        continue
                     
                     # Calculate wind speed and true direction
                     grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
@@ -1266,6 +1284,9 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
                         print(f"    ⚠️  Failed for {obs_time}: {e}")
             
             print(f"    ✓ Extracted {month_success}/{len(month_obs)} hourly observations")
+            if month_missing:
+                print(f"    ⚠️  Skipped {month_missing} hours that are not in the file")
+                missing_count += month_missing
             ds.close()
             
         except Exception as e:
@@ -1274,6 +1295,7 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
     
     print(f"\n✓ Successfully retrieved {len(model_data_list)} hourly model data points")
     print(f"⚠️  Failed to retrieve {failed_count} hourly model data points")
+    print(f"⚠️  Skipped {missing_count} observation hours with no model data in the files")
     
     if not model_data_list:
         print("⚠️  No model data could be retrieved")

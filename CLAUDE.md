@@ -52,6 +52,7 @@ Downloading hourly via Herbie is slow. Pre-downloaded monthly files are ~50x fas
 ### HRRR GRIB files
 - Wind components are UGRD/VGRD at 10m above ground
 - cfgrib and pygrib both work; script tries both
+- The archive has gaps (2014-2018). `select_hour()` returns only the exact hour; never select the nearest one
 - U/V are grid-relative (Lambert grid): grid north is 8-9° east of true north at these buoys. Get speed and direction through `model_wind()`, never `arctan2` on the raw components
 - Monthly aggregated files from `hrrr-data-retrieval` project
 
