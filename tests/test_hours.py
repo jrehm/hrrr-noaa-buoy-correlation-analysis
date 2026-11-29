@@ -1,8 +1,4 @@
 """Only the exact HRRR hour may be compared with an observation."""
-import sys
-import types
-from datetime import datetime
-
 import matplotlib
 matplotlib.use("Agg")
 
@@ -66,65 +62,7 @@ def test_hour_without_values_is_skipped(tmp_path, monkeypatch):
     assert list(out.index) == list(HOURS.delete(2))
 
 
-def test_single_time_extraction_skips_a_missing_hour(tmp_path, monkeypatch):
-    (tmp_path / "hrrr_2024_07.grib2").touch()
-    monkeypatch.setattr(cmp, "LOCAL_HRRR_DIR", str(tmp_path))
-    monkeypatch.setattr(xr, "open_dataset", lambda *args, **kwargs: monthly_file(HOURS.delete(1)))
-    assert cmp.download_hrrr_data(HOURS[1], 44.28, -82.42) is None
-    assert cmp.download_hrrr_data(HOURS[2], 44.28, -82.42)["model_wspd_kts"] == pytest.approx(3 * 1.944)
-
-
 def test_single_hour_file(tmp_path):
     only = monthly_file(HOURS[:1]).isel(time=0)
     assert cmp.select_hour(only, HOURS[0]) is only
     assert cmp.select_hour(only, HOURS[1]) is None
-
-
-def test_time_within_an_hour_uses_that_hour(tmp_path, monkeypatch):
-    (tmp_path / "hrrr_2024_07.grib2").touch()
-    monkeypatch.setattr(cmp, "LOCAL_HRRR_DIR", str(tmp_path))
-    monkeypatch.setattr(xr, "open_dataset", lambda *args, **kwargs: monthly_file(HOURS))
-    result = cmp.download_hrrr_data(HOURS[1] + pd.Timedelta("40min"), 44.28, -82.42)
-    assert result["model_wspd_kts"] == pytest.approx(2 * 1.944)
-
-
-class Message:
-    """Stands in for a pygrib 10 m wind message."""
-    level, typeOfLevel = 10, "heightAboveGround"
-
-    def __init__(self, component, hour, value):
-        self.component, self.validDate, self.value = component, datetime(2024, 7, 11, hour), value
-
-    def __str__(self):
-        return f"{self.component} component of wind"
-
-    def data(self):
-        lats = np.array([[44.28, 44.28], [44.31, 44.31]])
-        lons = np.array([[277.58, 277.62]] * 2)
-        return np.full((2, 2), self.value), lats, lons
-
-
-class Messages(list):
-    def close(self):
-        pass
-
-
-@pytest.mark.parametrize("hour, speed", [(2, 3.0), (1, None)])
-def test_pygrib_fallback_uses_only_the_requested_hour(tmp_path, monkeypatch, hour, speed):
-    (tmp_path / "hrrr_2024_07.grib2").touch()
-    monkeypatch.setattr(cmp, "LOCAL_HRRR_DIR", str(tmp_path))
-
-    def no_cfgrib(*args, **kwargs):
-        raise ValueError("cfgrib unavailable")
-
-    monkeypatch.setattr(xr, "open_dataset", no_cfgrib)
-    messages = Messages(Message(c, h, v) for h in (0, 2, 3)
-                        for c, v in (("U", 0.0), ("V", -(h + 1.0))))
-    monkeypatch.setitem(sys.modules, "pygrib", types.SimpleNamespace(open=lambda path: messages))
-
-    result = cmp.download_hrrr_data(datetime(2024, 7, 11, hour), 44.28, -82.42)
-    if speed is None:
-        assert result is None
-    else:
-        assert result["model_wspd_kts"] == pytest.approx(speed * 1.944)
-        assert result["model_wdir_deg"] == pytest.approx(cmp.grid_rotation_deg(-82.42))

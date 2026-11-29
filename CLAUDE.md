@@ -5,7 +5,7 @@ Validates HRRR weather model wind forecasts against NOAA/Canadian buoy observati
 ## Project State
 
 **Status**: Stable, single-script tool  
-**Stack**: Python 3.7+, Pandas, Matplotlib, Seaborn, Herbie, cfgrib/pygrib
+**Stack**: Python 3.7+, Pandas, Matplotlib, Seaborn, xarray/cfgrib
 
 This is a focused utility—one main script. No reorganization needed.
 
@@ -21,7 +21,7 @@ Quantifies HRRR model accuracy for sailing weather planning:
 ```
 Buoy CSVs (from buoy-wind-analysis) → Load & resample to hourly
                                               ↓
-HRRR GRIB files (local or via Herbie) → Extract nearest grid point
+HRRR GRIB files (local, monthly) → Extract nearest grid point
                                               ↓
                                     Match timestamps, compute errors
                                               ↓
@@ -39,8 +39,8 @@ Buoy anemometers vary (3-30m), HRRR is at 10m standard. Three correction methods
 - `power_law`: simple, good for strong winds
 - `logarithmic`: full log profile, good for light winds
 
-### Local GRIB files preferred
-Downloading hourly via Herbie is slow. Pre-downloaded monthly files are ~50x faster.
+### Local GRIB files only
+The script reads monthly files and downloads nothing. Fetch them with `hrrr-data-retrieval`.
 
 ## Data Source Quirks
 
@@ -51,7 +51,7 @@ Downloading hourly via Herbie is slow. Pre-downloaded monthly files are ~50x fas
 
 ### HRRR GRIB files
 - Wind components are UGRD/VGRD at 10m above ground
-- cfgrib and pygrib both work; script tries both
+- Files are read with cfgrib
 - The archive has gaps (2014-2018). `select_hour()` returns only the exact hour; never select the nearest one
 - U/V are grid-relative (Lambert grid): grid north is 8-9° east of true north at these buoys. Get speed and direction through `model_wind()`, never `arctan2` on the raw components
 - Monthly aggregated files from `hrrr-data-retrieval` project
@@ -79,15 +79,13 @@ BUOYS_TO_PROCESS = {
 }
 
 # HRRR data source
-LOCAL_HRRR_DIR = '/path/to/hrrr/files'
-USE_LOCAL_FILES = True
+LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'
 
 # Height correction
 HEIGHT_CORRECTION_METHOD = 'hybrid'
 
 # Processing
-NUM_WORKERS = 8
 START_DATE = '2015-01-01'
 ```
 
@@ -109,7 +107,7 @@ python hrrr_model_comparison.py
 3. Ensure buoy CSV exists in expected location
 
 ### Change height correction method
-Edit `HEIGHT_CORRECTION_METHOD` (line ~115):
+Edit `HEIGHT_CORRECTION_METHOD`:
 - `'hybrid'` - best overall
 - `'power_law'` - for strong wind analysis
 - `'logarithmic'` - for light wind analysis

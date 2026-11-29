@@ -8,8 +8,8 @@ This script demonstrates how to:
 1. Load buoy observation data from your analysis (2020+)
 2. Resample buoy data from 10-min intervals to hourly averages
 3. Apply height correction to match HRRR model height (10m)
-4. Download corresponding HRRR model data (hourly)
-5. Extract model forecasts at buoy locations
+4. Read the matching hours from local monthly HRRR files
+5. Extract model winds at buoy locations
 6. Compare and visualize differences for multiple buoys
 
 HEIGHT CORRECTION:
@@ -26,10 +26,10 @@ temporal resolution of HRRR forecasts. This provides a more statistically
 valid comparison than matching high-frequency observations to hourly forecasts.
 
 REQUIREMENTS:
-pip install herbie-data pandas matplotlib seaborn numpy scipy
+pip install -r requirements.txt
 
-For local monthly HRRR files (recommended):
-pip install pygrib
+HRRR data comes from local monthly GRIB2 files (see LOCAL_HRRR_DIR below);
+the hrrr-data-retrieval tool downloads them.
 
 HRRR Info:
 - High-Resolution Rapid Refresh model
@@ -43,19 +43,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 import numpy as np
-from datetime import datetime, timedelta
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import warnings
-
-# Try to import herbie (for HRRR data access)
-try:
-    from herbie import Herbie
-    HERBIE_AVAILABLE = True
-except ImportError:
-    print("⚠️  Warning: herbie-data not installed")
-    print("Install with: pip install herbie-data")
-    HERBIE_AVAILABLE = False
 
 # Set style
 sns.set_style("whitegrid")
@@ -120,22 +109,12 @@ HEIGHT_CORRECTION_METHOD = 'none'  # Buoy data now normalized to 10m, no correct
 # Set this to the directory containing your HRRR GRIB files
 LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
 
-# Set to True to use local files, False to download
-USE_LOCAL_FILES = True
-
 # File naming pattern - these are MONTHLY aggregated files
 # Pattern: hrrr_YYYY_MM.grib2 (contains all hours for that month)
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'
 
 # Subdirectory structure (no subdirectories in this case)
 SUBDIR_PATTERN = ''
-
-# Flag to indicate these are monthly files (not hourly)
-MONTHLY_FILES = True
-
-# Number of parallel workers for processing (set to 1 to disable)
-# Good starting point: 4-8 for I/O-bound tasks like reading GRIB files
-NUM_WORKERS = 8
 # ============================================================
 
 # Date filter - use data from 2015 onwards
@@ -419,265 +398,6 @@ def apply_height_correction(obs_df, station_id, method='hybrid'):
     print(f"  Correction range: {correction_range[0]:.4f} to {correction_range[1]:.4f}")
     
     return obs_df
-
-def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
-    """
-    Load HRRR model data from local files or download if needed
-    Handles both hourly and monthly aggregated files
-    
-    Args:
-        date: datetime object
-        lat: latitude
-        lon: longitude  
-        variable: HRRR variable to extract
-        verbose: if True, print detailed debug info
-    
-    Returns:
-        Dict with model data or None if failed
-    """
-    
-    try:
-        import warnings
-        # Suppress all annoying warnings
-        warnings.filterwarnings('ignore', category=FutureWarning)
-        warnings.filterwarnings('ignore', message='.*Ignoring.*index file.*')
-        warnings.filterwarnings('ignore', message='.*incompatible.*')
-        
-        import xarray as xr
-        
-        # Check if we should use local files
-        if USE_LOCAL_FILES:
-            # Build the file path based on pattern
-            file_parts = {
-                'YYYY': date.strftime('%Y'),
-                'MM': date.strftime('%m'),
-                'DD': date.strftime('%d'),
-                'HH': date.strftime('%H'),
-                'YY': date.strftime('%y'),
-            }
-            
-            # Build subdirectory if pattern specified
-            if SUBDIR_PATTERN:
-                subdir = SUBDIR_PATTERN.format(**file_parts)
-                base_path = os.path.join(LOCAL_HRRR_DIR, subdir)
-            else:
-                base_path = LOCAL_HRRR_DIR
-            
-            # Build filename
-            filename = FILE_NAME_PATTERN.format(**file_parts)
-            filepath = os.path.join(base_path, filename)
-            
-            if os.path.exists(filepath):
-                if verbose:
-                    print(f"    📁 Loading local file: {os.path.basename(filepath)}")
-                
-                # Open the file
-                # For monthly files, we need to select the specific time
-                if MONTHLY_FILES:
-                    # Try multiple approaches for opening monthly files
-                    ds = None
-                    
-                    # Method 1: Try cfgrib with strict filtering
-                    try:
-                        # Suppress warnings about incompatible index files
-                        with warnings.catch_warnings():
-                            warnings.simplefilter("ignore")
-                            ds = xr.open_dataset(filepath, engine='cfgrib',
-                                                backend_kwargs={
-                                                    'filter_by_keys': {
-                                                        'typeOfLevel': 'heightAboveGround', 
-                                                        'level': 10,
-                                                        'stepType': 'instant'
-                                                    },
-                                                    'errors': 'ignore'
-                                                })
-                        if verbose:
-                            print(f"    ✓ Opened with cfgrib")
-                    except Exception as e1:
-                        if verbose:
-                            print(f"    cfgrib failed, trying pygrib...")
-                        
-                        # Method 2: Use pygrib directly
-                        try:
-                            import pygrib
-                            
-                            # Open with pygrib
-                            grbs = pygrib.open(filepath)
-                            
-                            # Find messages for 10m wind at the desired time
-                            target_timestamp = date.replace(minute=0, second=0, microsecond=0)
-                            
-                            u_msg = None
-                            v_msg = None
-                            
-                            for grb in grbs:
-                                try:
-                                    # Check if it's 10m wind component
-                                    if grb.level == 10 and grb.typeOfLevel == 'heightAboveGround':
-                                        # Get valid time (analysis time + forecast hour)
-                                        grb_time = grb.validDate
-                                        
-                                        # Only the requested hour will do
-                                        if grb_time == target_timestamp:
-                                            if 'U component of wind' in str(grb):
-                                                u_msg = grb
-                                            elif 'V component of wind' in str(grb):
-                                                v_msg = grb
-                                        
-                                        # If we found both, we're done
-                                        if u_msg and v_msg:
-                                            break
-                                except:
-                                    continue
-                            
-                            grbs.close()
-                            
-                            if not u_msg or not v_msg:
-                                if verbose:
-                                    print(f"    ⚠️  Could not find wind data for {date}")
-                                return None
-                            
-                            # Get the data
-                            u_data, lats, lons = u_msg.data()
-                            v_data, _, _ = v_msg.data()
-                            
-                            # Find nearest grid point
-                            target_lon = lon if lon >= 0 else lon + 360
-                            distances = np.sqrt((lats - lat)**2 + (lons - target_lon)**2)
-                            min_idx = distances.argmin()
-                            
-                            if distances.ndim == 2:
-                                y_idx, x_idx = np.unravel_index(min_idx, distances.shape)
-                            else:
-                                y_idx = 0
-                                x_idx = min_idx
-                            
-                            # Extract values
-                            u10 = float(u_data[y_idx, x_idx] if u_data.ndim == 2 else u_data[x_idx])
-                            v10 = float(v_data[y_idx, x_idx] if v_data.ndim == 2 else v_data[x_idx])
-                            
-                            # Calculate wind speed and true direction
-                            grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
-                            wspd_ms, wdir_deg = model_wind(u10, v10, float(grid_lon))
-                            wspd_kts = wspd_ms * 1.944  # m/s to knots
-                            
-                            if verbose:
-                                print(f"    ✓ Extracted with pygrib: {wspd_kts:.1f} kts")
-                            
-                            return {
-                                'model_wspd_kts': wspd_kts,
-                                'model_wdir_deg': wdir_deg,
-                                'model_time': date
-                            }
-                            
-                        except Exception as e2:
-                            if verbose:
-                                print(f"    pygrib also failed: {e2}")
-                            return None
-                    
-                    # If we get here with cfgrib, process normally
-                    if ds is not None:
-                        ds_time = select_hour(ds, pd.Timestamp(date).floor('h'))
-                        if ds_time is None:
-                            if verbose:
-                                print(f"    ⚠️  Hour not in file: {date}")
-                            return None
-                        
-                        # Get lat/lon grid
-                        lats = ds['latitude'].values
-                        lons = ds['longitude'].values
-                        
-                        # Find nearest grid point
-                        target_lon = lon if lon >= 0 else lon + 360
-                        distances = np.sqrt((lats - lat)**2 + (lons - target_lon)**2)
-                        min_idx_flat = distances.argmin()
-                        
-                        if distances.ndim == 2:
-                            y_idx, x_idx = np.unravel_index(min_idx_flat, distances.shape)
-                        else:
-                            y_idx = 0
-                            x_idx = min_idx_flat
-                        
-                        # Find U and V wind components
-                        u_var = None
-                        v_var = None
-                        for var_name in ds_time.data_vars:
-                            var_lower = var_name.lower()
-                            if 'u' in var_lower and ('10' in var_name or 'grd' in var_lower):
-                                u_var = var_name
-                            if 'v' in var_lower and ('10' in var_name or 'grd' in var_lower):
-                                v_var = var_name
-                        
-                        if not u_var or not v_var:
-                            if verbose:
-                                print(f"    ⚠️  Could not find wind variables")
-                            return None
-                        
-                        # Extract wind components
-                        u10 = float(ds_time[u_var].isel(y=y_idx, x=x_idx).values)
-                        v10 = float(ds_time[v_var].isel(y=y_idx, x=x_idx).values)
-                        
-                        # Calculate wind speed and true direction
-                        grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
-                        wspd_ms, wdir_deg = model_wind(u10, v10, float(grid_lon))
-                        wspd_kts = wspd_ms * 1.944  # m/s to knots
-                        
-                        ds.close()
-                        
-                        if verbose:
-                            print(f"    ✓ Extracted: {wspd_kts:.1f} kts at {wdir_deg:.0f}°")
-                        
-                        return {
-                            'model_wspd_kts': wspd_kts,
-                            'model_wdir_deg': wdir_deg,
-                            'model_time': date
-                        }
-                
-                else:
-                    # For hourly files, simpler process
-                    ds = xr.open_dataset(filepath, engine='cfgrib')
-                    
-                    # Rest of processing same as above...
-                    # [Code for hourly files would go here if needed]
-                    
-                    ds.close()
-            else:
-                if verbose:
-                    print(f"    ⚠️  Local file not found: {filepath}")
-        
-        # If we get here and USE_LOCAL_FILES is False, download via Herbie
-        if not USE_LOCAL_FILES:
-            H = Herbie(
-                date,
-                model='hrrr',
-                product='sfc',
-                fxx=0  # Analysis time (F00)
-            )
-            
-            # Download and read wind data
-            ds = H.xarray(variable)
-            
-            # Find nearest grid point
-            ds_point = ds.sel(latitude=lat, longitude=lon, method='nearest')
-            
-            # Extract wind components
-            u10 = float(ds_point['u10'].values)
-            v10 = float(ds_point['v10'].values)
-            
-            # Calculate wind speed and true direction
-            wspd_ms, wdir_deg = model_wind(u10, v10, float(ds_point['longitude'].values))
-            wspd_kts = wspd_ms * 1.944  # m/s to knots
-            
-            return {
-                'model_wspd_kts': wspd_kts,
-                'model_wdir_deg': wdir_deg,
-                'model_time': date
-            }
-            
-    except Exception as e:
-        if verbose:
-            print(f"    ⚠️  Error: {e}")
-        return None
 
 def compare_obs_vs_model(obs_df, model_df):
     """
@@ -1158,7 +878,7 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
     # Get buoy location
     lat, lon = BUOY_LOCATIONS[station_id]
     
-    # Download HRRR data for ALL observation times
+    # Read HRRR data for all observation times
     print(f"\nProcessing HRRR model data for {len(obs_df)} hourly observations...")
     print(f"Batching by month for efficiency...")
     
@@ -1345,16 +1065,6 @@ def main():
     print("HRRR Model vs Buoy Observation Comparison - MULTI-BUOY")
     print(f"Data Period: {START_DATE} onwards")
     print("="*60)
-    
-    if not HERBIE_AVAILABLE:
-        print("\n⚠️  This is a DEMONSTRATION script")
-        print("To actually run it, you need to:")
-        print("1. pip install herbie-data")
-        print("2. Have buoy observation CSV files from your analysis")
-        print("\nThis script shows you HOW to do the comparison,")
-        print("but you'll need to download HRRR data for your dates.")
-        print("\nSee the code for implementation details!")
-        return
     
     # Get list of buoys to process
     buoys_enabled = [bid for bid, enabled in BUOYS_TO_PROCESS.items() if enabled]
