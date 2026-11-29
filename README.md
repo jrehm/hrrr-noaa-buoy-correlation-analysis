@@ -132,6 +132,15 @@ USE_LOCAL_FILES = False
 
 Herbie will automatically download hourly HRRR files as needed.
 
+## Tests
+
+```bash
+pip install pytest
+python -m pytest -q
+```
+
+The tests use made-up data and need no GRIB files or network.
+
 ## Configuration Options
 
 ### Height Correction Methods
@@ -256,7 +265,8 @@ For each buoy:
    - Open monthly GRIB files (or download via Herbie)
    - Find nearest grid point to buoy location
    - Extract U/V wind components at 10m
-   - Calculate speed and direction
+   - Rotate U/V from the model grid to true east/north (8-9° at these buoys)
+   - Calculate speed and direction (degrees true)
 
 4. **Compare and Analyze**
    - Match timestamps (inner join)
@@ -402,5 +412,6 @@ J. Rehm
 
 ## Version History
 
+- **v2026-11-29** - Model wind direction is now relative to true north. Earlier versions used HRRR's grid-relative components and read 8-9° low at the Lake Huron buoys: re-run to replace earlier direction results. Speeds are unaffected
 - **v2024-11-16** - Multi-buoy version with parallel processing and monthly file support
 - **v2024** - Initial single-buoy comparison tool

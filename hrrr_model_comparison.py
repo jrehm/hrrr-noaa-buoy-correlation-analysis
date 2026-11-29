@@ -145,6 +145,36 @@ START_DATE = '2015-01-01'
 warnings.filterwarnings('ignore', message='.*Ignoring.*index file.*')
 warnings.filterwarnings('ignore', category=FutureWarning)
 
+# The HRRR CONUS grid is Lambert conformal, and its U and V follow the grid axes,
+# not true east and north. Grid north equals true north only on the orientation longitude.
+HRRR_ORIENTATION_LON = -97.5
+HRRR_TANGENT_LAT = 38.5
+
+def grid_rotation_deg(lon):
+    """
+    Degrees that HRRR grid north points clockwise (east) of true north.
+
+    Args:
+        lon: longitude of the grid point (-180..180 or 0..360)
+    """
+    lon = (lon + 180.0) % 360.0 - 180.0
+    return (lon - HRRR_ORIENTATION_LON) * np.sin(np.radians(HRRR_TANGENT_LAT))
+
+def model_wind(u10, v10, lon):
+    """
+    Wind speed and true direction from HRRR 10 m wind components.
+
+    Args:
+        u10, v10: grid-relative components as stored in the HRRR GRIB2 file (m/s)
+        lon: longitude of the grid point (-180..180 or 0..360)
+
+    Returns:
+        tuple: (speed in m/s, direction the wind blows from in degrees true)
+    """
+    speed = np.sqrt(u10**2 + v10**2)
+    grid_direction = 270 - np.degrees(np.arctan2(v10, u10))
+    return speed, (grid_direction + grid_rotation_deg(lon)) % 360
+
 def load_buoy_observations(csv_file, station_id):
     """
     Load buoy observation data from your analysis CSV
@@ -512,10 +542,10 @@ def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
                             u10 = float(u_data[y_idx, x_idx] if u_data.ndim == 2 else u_data[x_idx])
                             v10 = float(v_data[y_idx, x_idx] if v_data.ndim == 2 else v_data[x_idx])
                             
-                            # Calculate wind speed and direction
-                            wspd_ms = np.sqrt(u10**2 + v10**2)
+                            # Calculate wind speed and true direction
+                            grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
+                            wspd_ms, wdir_deg = model_wind(u10, v10, float(grid_lon))
                             wspd_kts = wspd_ms * 1.944  # m/s to knots
-                            wdir_deg = (270 - np.degrees(np.arctan2(v10, u10))) % 360
                             
                             if verbose:
                                 print(f"    ✓ Extracted with pygrib: {wspd_kts:.1f} kts")
@@ -573,10 +603,10 @@ def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
                         u10 = float(ds_time[u_var].isel(y=y_idx, x=x_idx).values)
                         v10 = float(ds_time[v_var].isel(y=y_idx, x=x_idx).values)
                         
-                        # Calculate wind speed and direction
-                        wspd_ms = np.sqrt(u10**2 + v10**2)
+                        # Calculate wind speed and true direction
+                        grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
+                        wspd_ms, wdir_deg = model_wind(u10, v10, float(grid_lon))
                         wspd_kts = wspd_ms * 1.944  # m/s to knots
-                        wdir_deg = (270 - np.degrees(np.arctan2(v10, u10))) % 360
                         
                         ds.close()
                         
@@ -620,10 +650,9 @@ def download_hrrr_data(date, lat, lon, variable='WIND', verbose=False):
             u10 = float(ds_point['u10'].values)
             v10 = float(ds_point['v10'].values)
             
-            # Calculate wind speed and direction
-            wspd_ms = np.sqrt(u10**2 + v10**2)
+            # Calculate wind speed and true direction
+            wspd_ms, wdir_deg = model_wind(u10, v10, float(ds_point['longitude'].values))
             wspd_kts = wspd_ms * 1.944  # m/s to knots
-            wdir_deg = (270 - np.degrees(np.arctan2(v10, u10))) % 360
             
             return {
                 'model_wspd_kts': wspd_kts,
@@ -1219,10 +1248,10 @@ def process_single_buoy(station_id, obs_csv_dir='lake_huron_analysis_output'):
                     u10 = float(ds_time[u_var].isel(y=y_idx, x=x_idx).values)
                     v10 = float(ds_time[v_var].isel(y=y_idx, x=x_idx).values)
                     
-                    # Calculate wind speed and direction
-                    wspd_ms = np.sqrt(u10**2 + v10**2)
+                    # Calculate wind speed and true direction
+                    grid_lon = lons[y_idx, x_idx] if lons.ndim == 2 else lons[x_idx]
+                    wspd_ms, wdir_deg = model_wind(u10, v10, float(grid_lon))
                     wspd_kts = wspd_ms * 1.944
-                    wdir_deg = (270 - np.degrees(np.arctan2(v10, u10))) % 360
                     
                     model_data_list.append({
                         'model_wspd_kts': wspd_kts,
