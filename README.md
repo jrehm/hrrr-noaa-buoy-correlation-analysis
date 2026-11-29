@@ -86,14 +86,14 @@ BUOYS_TO_PROCESS = {
 
 2. **Set HRRR data source** (edit lines 121-134):
 ```python
-LOCAL_HRRR_DIR = '/path/to/your/hrrr/files'
+LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
 USE_LOCAL_FILES = True  # or False to download via Herbie
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'  # monthly files
 ```
 
-3. **Run the analysis**:
+3. **Run the analysis** from the folder that contains `lake_huron_analysis_output/` (the buoy CSVs):
 ```bash
-python hrrr_model_comparison.py
+python /path/to/hrrr_model_comparison.py
 ```
 
 Output files saved to `./hrrr_comparison_output/`:
@@ -106,7 +106,7 @@ For faster processing with historical data, use pre-downloaded monthly HRRR file
 
 **File Structure:**
 ```
-/Users/jrehm/Claude/HRRR/
+~/Claude/data/HRRR/
 ├── hrrr_2015_07.grib2
 ├── hrrr_2015_08.grib2
 ├── hrrr_2020_07.grib2
@@ -115,7 +115,7 @@ For faster processing with historical data, use pre-downloaded monthly HRRR file
 
 **Configuration:**
 ```python
-LOCAL_HRRR_DIR = '/Users/jrehm/Claude/HRRR'
+LOCAL_HRRR_DIR = os.path.expanduser('~/Claude/data/HRRR')
 USE_LOCAL_FILES = True
 MONTHLY_FILES = True
 FILE_NAME_PATTERN = 'hrrr_{YYYY}_{MM}.grib2'
@@ -269,7 +269,7 @@ For each buoy:
    - Calculate speed and direction (degrees true)
 
 4. **Compare and Analyze**
-   - Match timestamps (inner join)
+   - Match timestamps (inner join). Hours that are not in the HRRR files are skipped, never filled from a neighbouring hour
    - Calculate error metrics
    - Handle circular statistics for direction
    - Generate visualizations
@@ -412,6 +412,7 @@ J. Rehm
 
 ## Version History
 
+- **v2026-11-29** - Observation hours missing from the HRRR files are skipped instead of being compared with a neighbouring hour. Runs on pandas 3. Default HRRR folder is `~/Claude/data/HRRR`
 - **v2026-11-29** - Model wind direction is now relative to true north. Earlier versions used HRRR's grid-relative components and read 8-9° low at the Lake Huron buoys: re-run to replace earlier direction results. Speeds are unaffected
 - **v2024-11-16** - Multi-buoy version with parallel processing and monthly file support
 - **v2024** - Initial single-buoy comparison tool
