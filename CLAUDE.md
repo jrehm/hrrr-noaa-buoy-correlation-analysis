@@ -52,6 +52,7 @@ Downloading hourly via Herbie is slow. Pre-downloaded monthly files are ~50x fas
 ### HRRR GRIB files
 - Wind components are UGRD/VGRD at 10m above ground
 - cfgrib and pygrib both work; script tries both
+- U/V are grid-relative (Lambert grid): grid north is 8-9° east of true north at these buoys. Get speed and direction through `model_wind()`, never `arctan2` on the raw components
 - Monthly aggregated files from `hrrr-data-retrieval` project
 
 ## Lake Huron Buoys
@@ -90,6 +91,11 @@ START_DATE = '2015-01-01'
 ```
 
 ## Common Tasks
+
+### Run the tests
+```bash
+python -m pytest -q    # needs pytest
+```
 
 ### Run analysis for all enabled buoys
 ```bash
@@ -142,4 +148,5 @@ From Lake Huron analysis:
 - HRRR tends to underestimate strong winds (>15 kts)
 - Model performs best in afternoon (convective mixing captured)
 - Spectacle Reef shows largest errors due to height correction uncertainty
-- Direction errors typically ±15-20° RMSE
+- Direction (July 11-23, 2015-2024, hours with at least 6 kt observed): mean absolute error 17-18° at 45003 and 45008, 23-27° at C45149 and SRLM4, 34° at 45209
+- Mean direction bias (model minus buoy, same hours) is within 5° except at 45209 (-15°)
